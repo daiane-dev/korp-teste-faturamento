@@ -1,0 +1,6 @@
+@estoque_service_HostAddress = http://localhost:5127
+
+GET {{estoque_service_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
