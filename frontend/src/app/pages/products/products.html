@@ -1,0 +1,54 @@
+<div style="max-width: 700px; margin: 30px auto">
+  <h2>Produtos</h2>
+
+  <p>Total de produtos: {{ products.length }}</p>
+
+  <div style="margin-bottom: 20px">
+    <h3>Cadastrar Produto</h3>
+
+    <table>
+      <tr>
+        <td style="padding: 6px 12px 6px 0"><label>Código:</label></td>
+        <td><input [(ngModel)]="newProduct.code" type="text" /></td>
+      </tr>
+      <tr>
+        <td style="padding: 6px 12px 6px 0"><label>Descrição:</label></td>
+        <td><input [(ngModel)]="newProduct.description" type="text" /></td>
+      </tr>
+      <tr>
+        <td style="padding: 6px 12px 6px 0"><label>Estoque:</label></td>
+        <td><input [(ngModel)]="newProduct.stock" type="number" /></td>
+      </tr>
+    </table>
+
+    <br />
+    <button (click)="createProduct()">Salvar Produto</button>
+  </div>
+
+  <p *ngIf="message" style="color: green; font-weight: bold">
+    {{ message }}
+  </p>
+
+  <p *ngIf="errorMessage" style="color: red; font-weight: bold">
+    {{ errorMessage }}
+  </p>
+
+  <table border="1">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Código</th>
+        <th>Descrição</th>
+        <th>Estoque</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let p of products">
+        <td>{{ p.id }}</td>
+        <td>{{ p.code }}</td>
+        <td>{{ p.description }}</td>
+        <td>{{ p.stock }}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>

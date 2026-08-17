@@ -1,0 +1,112 @@
+<div style="max-width: 700px; margin: 30px auto">
+  <h2>Notas Fiscais</h2>
+
+  <p>Total de notas: {{ invoices.length }}</p>
+
+  <div style="margin-bottom: 20px">
+    <h3>Criar Nota</h3>
+
+    <table>
+      <tr>
+        <td style="padding: 6px 12px 6px 0">
+          <label>Número da Nota:</label>
+        </td>
+        <td>
+          <input [(ngModel)]="newInvoice.number" type="number" />
+        </td>
+      </tr>
+    </table>
+
+    <div *ngFor="let item of newInvoice.items; let i = index" style="margin-bottom: 15px">
+      <h4>Produto {{ i + 1 }}</h4>
+
+      <table>
+        <tr>
+          <td style="padding: 6px 12px 6px 0">
+            <label>Product ID:</label>
+          </td>
+          <td>
+            <input [(ngModel)]="item.productId" type="number" />
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding: 6px 12px 6px 0">
+            <label>Código do Produto:</label>
+          </td>
+          <td>
+            <input [(ngModel)]="item.productCode" type="text" />
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding: 6px 12px 6px 0">
+            <label>Descrição:</label>
+          </td>
+          <td>
+            <input [(ngModel)]="item.productDescription" type="text" />
+          </td>
+        </tr>
+
+        <tr>
+          <td style="padding: 6px 12px 6px 0">
+            <label>Quantidade:</label>
+          </td>
+          <td>
+            <input [(ngModel)]="item.quantity" type="number" />
+          </td>
+        </tr>
+      </table>
+
+      <button type="button" (click)="removeItem(i)" *ngIf="newInvoice.items.length > 1">
+        Remover Produto
+      </button>
+    </div>
+
+    <button type="button" (click)="addItem()">Adicionar Produto</button>
+
+    <br /><br />
+
+    <button (click)="createInvoice()">Salvar Nota</button>
+  </div>
+
+  <p *ngIf="message" style="color: green; font-weight: bold">
+    {{ message }}
+  </p>
+
+  <p *ngIf="errorMessage" style="color: red; font-weight: bold">
+    {{ errorMessage }}
+  </p>
+
+  <table border="1">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Número</th>
+        <th>Status</th>
+        <th>Itens</th>
+        <th>Ações</th>
+      </tr>
+    </thead>
+
+    <tbody>
+      <tr *ngFor="let invoice of invoices">
+        <td>{{ invoice.id }}</td>
+        <td>{{ invoice.number }}</td>
+        <td>{{ invoice.status }}</td>
+
+        <td>
+          <div *ngFor="let item of invoice.items">
+            {{ item.productCode }} -
+            {{ item.productDescription }}
+            (Qtd: {{ item.quantity }})
+          </div>
+        </td>
+
+        <td>
+          <button (click)="printInvoice(invoice.id!)">Imprimir</button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>

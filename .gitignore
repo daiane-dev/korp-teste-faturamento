@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+
+# .NET build
+**/bin/
+**/obj/
+
+# SQLite
+*.db
+*.db-shm
+*.db-wal
+*-backup.db
+
+# Node / Angular
+**/node_modules/
+**/dist/
+**/.angular/
+
+# Logs
+*.log
