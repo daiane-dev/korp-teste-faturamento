@@ -35,14 +35,6 @@ namespace faturamento_service.Controllers
         [HttpPost]
         public IActionResult Create(Invoice invoice)
         {
-            if (invoice.Number <= 0)
-            {
-                return BadRequest(new
-                {
-                    message = "O número da nota deve ser maior que zero."
-                });
-            }
-
             if (invoice.Items == null || invoice.Items.Count == 0)
             {
                 return BadRequest(new
@@ -66,6 +58,12 @@ namespace faturamento_service.Controllers
                 });
             }
 
+            // Define automaticamente o próximo número sequencial.
+            var lastNumber = _context.Invoices
+                .Select(i => (int?)i.Number)
+                .Max() ?? 0;
+
+            invoice.Number = lastNumber + 1;
             invoice.Status = "Aberta";
 
             _context.Invoices.Add(invoice);
@@ -97,26 +95,28 @@ namespace faturamento_service.Controllers
                 });
             }
 
-            var client = _httpClientFactory.CreateClient();
-
-            foreach (var item in invoice.Items)
-            {
-                var payload = new
+            var stockRequests = invoice.Items
+                .Select(item => new
                 {
                     productId = item.ProductId,
                     quantity = item.Quantity
-                };
+                })
+                .ToList();
 
-                var json = JsonSerializer.Serialize(payload);
+            var json = JsonSerializer.Serialize(stockRequests);
 
-                var content = new StringContent(
-                    json,
-                    Encoding.UTF8,
-                    "application/json"
-                );
+            var content = new StringContent(
+                json,
+                Encoding.UTF8,
+                "application/json"
+            );
 
+            var client = _httpClientFactory.CreateClient();
+
+            try
+            {
                 var response = await client.PostAsync(
-                    "http://localhost:5127/api/Products/decrease-stock",
+                    "http://localhost:5127/api/Products/decrease-stock-batch",
                     content
                 );
 
@@ -134,6 +134,14 @@ namespace faturamento_service.Controllers
                         }
                     );
                 }
+            }
+            catch (HttpRequestException ex)
+            {
+                return StatusCode(503, new
+                {
+                    message = "Serviço de estoque indisponível.",
+                    details = ex.Message
+                });
             }
 
             invoice.Status = "Fechada";

@@ -6,16 +6,7 @@
   <div style="margin-bottom: 20px">
     <h3>Criar Nota</h3>
 
-    <table>
-      <tr>
-        <td style="padding: 6px 12px 6px 0">
-          <label>Número da Nota:</label>
-        </td>
-        <td>
-          <input [(ngModel)]="newInvoice.number" type="number" />
-        </td>
-      </tr>
-    </table>
+    <p><strong>Número da Nota:</strong> será definido ao salvar</p>
 
     <div *ngFor="let item of newInvoice.items; let i = index" style="margin-bottom: 15px">
       <h4>Produto {{ i + 1 }}</h4>
