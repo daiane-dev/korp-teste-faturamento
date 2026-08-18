@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using faturamento_service.Data;
 using faturamento_service.Models;
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 
@@ -13,6 +14,9 @@ namespace faturamento_service.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IHttpClientFactory _httpClientFactory;
+
+        private static readonly ConcurrentDictionary<int, SemaphoreSlim>
+            _invoiceLocks = new();
 
         public InvoicesController(
             AppDbContext context,
@@ -75,84 +79,98 @@ namespace faturamento_service.Controllers
         [HttpPost("{id}/print")]
         public async Task<IActionResult> Print(int id)
         {
-            var invoice = _context.Invoices
-                .Include(i => i.Items)
-                .FirstOrDefault(i => i.Id == id);
-
-            if (invoice == null)
-            {
-                return NotFound(new
-                {
-                    message = "Nota fiscal não encontrada."
-                });
-            }
-
-            if (invoice.Status != "Aberta")
-            {
-                return BadRequest(new
-                {
-                    message = "Apenas notas com status Aberta podem ser impressas."
-                });
-            }
-
-            var stockRequests = invoice.Items
-                .Select(item => new
-                {
-                    productId = item.ProductId,
-                    quantity = item.Quantity
-                })
-                .ToList();
-
-            var json = JsonSerializer.Serialize(stockRequests);
-
-            var content = new StringContent(
-                json,
-                Encoding.UTF8,
-                "application/json"
+            var invoiceLock = _invoiceLocks.GetOrAdd(
+                id,
+                _ => new SemaphoreSlim(1, 1)
             );
 
-            var client = _httpClientFactory.CreateClient();
+            await invoiceLock.WaitAsync();
 
             try
             {
-                var response = await client.PostAsync(
-                    "http://localhost:5127/api/Products/decrease-stock-batch",
-                    content
+                var invoice = await _context.Invoices
+                    .Include(i => i.Items)
+                    .FirstOrDefaultAsync(i => i.Id == id);
+
+                if (invoice == null)
+                {
+                    return NotFound(new
+                    {
+                        message = "Nota fiscal não encontrada."
+                    });
+                }
+
+                if (invoice.Status != "Aberta")
+                {
+                    return BadRequest(new
+                    {
+                        message = "Apenas notas com status Aberta podem ser impressas."
+                    });
+                }
+
+                var stockRequests = invoice.Items
+                    .Select(item => new
+                    {
+                        productId = item.ProductId,
+                        quantity = item.Quantity
+                    })
+                    .ToList();
+
+                var json = JsonSerializer.Serialize(stockRequests);
+
+                var content = new StringContent(
+                    json,
+                    Encoding.UTF8,
+                    "application/json"
                 );
 
-                if (!response.IsSuccessStatusCode)
-                {
-                    var errorMessage =
-                        await response.Content.ReadAsStringAsync();
+                var client = _httpClientFactory.CreateClient();
 
-                    return StatusCode(
-                        (int)response.StatusCode,
-                        new
-                        {
-                            message = "Erro ao baixar estoque no serviço de estoque.",
-                            details = errorMessage
-                        }
-                    );
-                }
-            }
-            catch (HttpRequestException ex)
-            {
-                return StatusCode(503, new
+                try
                 {
-                    message = "Serviço de estoque indisponível.",
-                    details = ex.Message
+                    var response = await client.PostAsync(
+                        "http://localhost:5127/api/Products/decrease-stock-batch",
+                        content
+                    );
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        var errorMessage =
+                            await response.Content.ReadAsStringAsync();
+
+                        return StatusCode(
+                            (int)response.StatusCode,
+                            new
+                            {
+                                message = "Erro ao baixar estoque no serviço de estoque.",
+                                details = errorMessage
+                            }
+                        );
+                    }
+                }
+                catch (HttpRequestException ex)
+                {
+                    return StatusCode(503, new
+                    {
+                        message = "Serviço de estoque indisponível.",
+                        details = ex.Message
+                    });
+                }
+
+                invoice.Status = "Fechada";
+
+                await _context.SaveChangesAsync();
+
+                return Ok(new
+                {
+                    message = "Nota impressa com sucesso.",
+                    invoice
                 });
             }
-
-            invoice.Status = "Fechada";
-
-            _context.SaveChanges();
-
-            return Ok(new
+            finally
             {
-                message = "Nota impressa com sucesso.",
-                invoice
-            });
+                invoiceLock.Release();
+            }
         }
     }
 }

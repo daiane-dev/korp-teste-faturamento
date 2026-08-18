@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using estoque_service.Data;
 using estoque_service.Models;
 
@@ -38,7 +39,7 @@ namespace estoque_service.Controllers
         }
 
         [HttpPost("decrease-stock")]
-        public IActionResult DecreaseStock(
+        public async Task<IActionResult> DecreaseStock(
             [FromBody] DecreaseStockRequest request)
         {
             if (_simulateFailure)
@@ -46,17 +47,6 @@ namespace estoque_service.Controllers
                 return StatusCode(500, new
                 {
                     message = "Falha simulada no serviço de estoque."
-                });
-            }
-
-            var product = _context.Products
-                .FirstOrDefault(p => p.Id == request.ProductId);
-
-            if (product == null)
-            {
-                return NotFound(new
-                {
-                    message = "Produto não encontrado."
                 });
             }
 
@@ -68,23 +58,43 @@ namespace estoque_service.Controllers
                 });
             }
 
-            if (product.Stock < request.Quantity)
+            var affectedRows =
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $@"
+                        UPDATE Products
+                        SET Stock = Stock - {request.Quantity}
+                        WHERE Id = {request.ProductId}
+                        AND Stock >= {request.Quantity}
+                    "
+                );
+
+            if (affectedRows == 0)
             {
+                var productExists = await _context.Products
+                    .AnyAsync(p => p.Id == request.ProductId);
+
+                if (!productExists)
+                {
+                    return NotFound(new
+                    {
+                        message = "Produto não encontrado."
+                    });
+                }
+
                 return BadRequest(new
                 {
                     message = "Estoque insuficiente."
                 });
             }
 
-            product.Stock -= request.Quantity;
-
-            _context.SaveChanges();
+            var product = await _context.Products
+                .FirstAsync(p => p.Id == request.ProductId);
 
             return Ok(product);
         }
 
         [HttpPost("decrease-stock-batch")]
-        public IActionResult DecreaseStockBatch(
+        public async Task<IActionResult> DecreaseStockBatch(
             [FromBody] List<DecreaseStockRequest> requests)
         {
             if (_simulateFailure)
@@ -111,7 +121,6 @@ namespace estoque_service.Controllers
                 });
             }
 
-            // Agrupa produtos repetidos na mesma nota.
             var groupedRequests = requests
                 .GroupBy(r => r.ProductId)
                 .Select(g => new DecreaseStockRequest
@@ -121,55 +130,71 @@ namespace estoque_service.Controllers
                 })
                 .ToList();
 
-            var productIds = groupedRequests
-                .Select(r => r.ProductId)
-                .ToList();
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync();
 
-            var products = _context.Products
-                .Where(p => productIds.Contains(p.Id))
-                .ToList();
-
-            // Primeiro valida todos os produtos.
-            // Nenhum saldo é alterado nesta etapa.
-            foreach (var request in groupedRequests)
+            try
             {
-                var product = products
-                    .FirstOrDefault(p => p.Id == request.ProductId);
-
-                if (product == null)
+                foreach (var request in groupedRequests)
                 {
-                    return NotFound(new
+                    var affectedRows =
+                        await _context.Database.ExecuteSqlInterpolatedAsync(
+                            $@"
+                                UPDATE Products
+                                SET Stock = Stock - {request.Quantity}
+                                WHERE Id = {request.ProductId}
+                                AND Stock >= {request.Quantity}
+                            "
+                        );
+
+                    if (affectedRows == 0)
                     {
-                        message = $"Produto {request.ProductId} não encontrado."
-                    });
+                        var productExists = await _context.Products
+                            .AnyAsync(p => p.Id == request.ProductId);
+
+                        await transaction.RollbackAsync();
+
+                        if (!productExists)
+                        {
+                            return NotFound(new
+                            {
+                                message = $"Produto {request.ProductId} não encontrado."
+                            });
+                        }
+
+                        return BadRequest(new
+                        {
+                            message = $"Estoque insuficiente para o produto {request.ProductId}."
+                        });
+                    }
                 }
 
-                if (product.Stock < request.Quantity)
+                await transaction.CommitAsync();
+
+                var productIds = groupedRequests
+                    .Select(r => r.ProductId)
+                    .ToList();
+
+                var products = await _context.Products
+                    .Where(p => productIds.Contains(p.Id))
+                    .ToListAsync();
+
+                return Ok(new
                 {
-                    return BadRequest(new
-                    {
-                        message = $"Estoque insuficiente para o produto {product.Code}."
-                    });
-                }
+                    message = "Estoque atualizado com sucesso.",
+                    products
+                });
             }
-
-            // Somente depois de todos passarem pela validação
-            // os saldos são efetivamente alterados.
-            foreach (var request in groupedRequests)
+            catch (Exception ex)
             {
-                var product = products
-                    .First(p => p.Id == request.ProductId);
+                await transaction.RollbackAsync();
 
-                product.Stock -= request.Quantity;
+                return StatusCode(500, new
+                {
+                    message = "Erro ao atualizar o estoque.",
+                    details = ex.Message
+                });
             }
-
-            _context.SaveChanges();
-
-            return Ok(new
-            {
-                message = "Estoque atualizado com sucesso.",
-                products
-            });
         }
 
         [HttpPost("simulate-failure/on")]
